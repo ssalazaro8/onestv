@@ -1,0 +1,437 @@
+{
+  "name": "AI Operations Assistant - Onestvision",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ai-ops-chat",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -32,
+        -288
+      ],
+      "id": "c81ff259-fd59-4032-ae06-7f37b9c68aae",
+      "name": "Webhook"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e2371246-2ecf-49de-b841-66e65bb7b832",
+              "name": "message",
+              "value": "={{$json.body.message}}",
+              "type": "string"
+            },
+            {
+              "id": "d5458341-1786-49dc-a5b9-987ff3c98ab9",
+              "name": "user",
+              "value": "={{$json.body.user || 'onestv'}}",
+              "type": "string"
+            },
+            {
+              "id": "da05f4c0-1aaf-4ea3-8203-17bcb1526b04",
+              "name": "channel",
+              "value": "={{$json.body.channel || 'webchat'}}",
+              "type": "string"
+            },
+            {
+              "id": "3a7aacc7-b433-4831-9aca-91e0fc9f1051",
+              "name": "trace_id",
+              "value": "={{$now.toISO()}}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        16,
+        16
+      ],
+      "id": "ff023f30-ed7d-4196-9134-c236cc057099",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1696,
+        -80
+      ],
+      "id": "599a581d-e1e4-4b44-8f5e-bc9b2f67a0b9",
+      "name": "Respond to Webhook",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "url": "=https://geocoding-api.open-meteo.com/v1/search?name={{encodeURIComponent($json.data.datos_clave.ciudad)}}&count=1&language=es&format=json\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        800,
+        -192
+      ],
+      "id": "cd22602a-6723-472e-9e67-55d2ef7286f3",
+      "name": "HTTP Request",
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "69339139-a7cf-4872-9224-9a363cb0a934",
+              "leftValue": "={{ String($json.needs_enrichment ?? '').trim().toLowerCase() }}\n\n",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        656,
+        -64
+      ],
+      "id": "59ae707a-1929-409f-b082-9fbcdf5d4fa0",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "jsCode": "if ($json.command_flag === \"COMMAND\") {\n  return [];\n}\n\nconst raw = String($json.message ?? \"\");\nconst text = raw.trim();\nconst lower = text.toLowerCase();\n\nconst now = new Date().toISOString();\n\n// trace estable si no llega\nconst trace_id =\n  String($json.trace_id || \"\").trim() ||\n  `TRI-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;\n\nconst canal = String($json.channel || $json.canal || \"webchat\");\nconst usuario = String($json.user || $json.usuario || \"desconocido\");\n\n// ticket estable: si llega uno válido lo respetamos, si llega \"ticket\" lo ignoramos\nconst incomingTicket = String($json.ticket_id || $json.ticket || \"\").trim();\nconst ticket_id =\n  incomingTicket &&\n  incomingTicket.toLowerCase() !== \"ticket\" &&\n  incomingTicket.toUpperCase().startsWith(\"TCK-\")\n    ? incomingTicket\n    : `TCK-${trace_id}`;\n\n//  Validación mínima\nif (!text) {\n  const reply = \"Necesito un mensaje para poder ayudarte 🙂. Cuéntame qué pasó o qué necesitas.\";\n  return [{\n    ticket_id,\n    trace_id,\n    user: usuario,\n    channel: canal,\n    message: text,\n\n    route: \"support_queue\",\n    category: \"consulta_general\",\n    priority: \"baja\",\n    risk: \"bajo\",\n    confidence: 0.2,\n    enriched: false,\n    status: \"PENDING\",\n    reply,\n\n    meta: {\n      trace_id,\n      categoria: \"consulta_general\",\n      prioridad: \"baja\",\n      riesgo: \"bajo\",\n      ruta: \"support_queue\",\n      confidence: 0.2,\n      reasoning: [\"Mensaje vacío: no se puede clasificar.\"],\n      impact_score: 1,\n      sla_hours: 24\n    },\n    data: {\n      datos_clave: { usuario, canal, timestamp: now, presupuesto_aprox: \"\", ciudad: null },\n      accion_recomendada: \"Solicitar más contexto.\",\n      preguntas: []\n    },\n    ui: { reply },\n\n    needs_enrichment: false\n  }];\n}\n\n//  Keywords\nconst incidentKw = [\n  \"incidencia\",\"caído\",\"caida\",\"error\",\"urgente\",\"no funciona\",\"bug\",\"falla\",\n  \"producción\",\"produccion\",\"intermitente\",\"timeout\",\"se cayó\",\"caido el sistema\",\"caído el sistema\"\n];\nconst leadKw = [\n  \"cotización\",\"cotizacion\",\"precio\",\"plan\",\"automatizar\",\"ventas\",\"crm\",\"lead\",\n  \"propuesta\",\"implementación\",\"implementacion\",\"demo\",\"asesoría\",\"asesoria\",\"contratar\"\n];\nconst financeKw = [\"factura\",\"pago\",\"cobro\",\"transferencia\",\"tarjeta\",\"invoice\",\"reembolso\",\"refund\",\"financiera\",\"financiero\"];\nconst supportKw = [\"ayuda\",\"soporte\",\"duda\",\"consulta\",\"cómo\",\"como\",\"necesito ayuda\"];\n\nconst hasIncident = incidentKw.some((k) => lower.includes(k));\nconst hasLead = leadKw.some((k) => lower.includes(k));\nconst hasFinance = financeKw.some((k) => lower.includes(k));\nconst hasSupport = supportKw.some((k) => lower.includes(k));\n\n//  Categoría\nlet categoria = \"consulta_general\";\nif (hasIncident) categoria = \"incidencia_operativa\";\nelse if (hasLead) categoria = \"lead_comercial\";\nelse if (hasFinance) categoria = \"finanzas_facturacion\";\nelse if (hasSupport) categoria = \"soporte_general\";\n\n//  Prioridad / riesgo + reasoning\nlet prioridad = \"baja\";\nlet riesgo = \"bajo\";\nconst reasoning = [];\n\nif (hasIncident) {\n  prioridad = \"alta\";\n  riesgo = \"alto\";\n  reasoning.push(\"Detecté términos asociados a incidencia/caída.\");\n}\nif (lower.includes(\"crítica\") || lower.includes(\"critica\") || lower.includes(\"urgente\")) {\n  prioridad = \"alta\";\n  riesgo = \"alto\";\n  reasoning.push(\"Menciona urgencia/crítico.\");\n}\nif (hasLead && !hasIncident) {\n  prioridad = \"media\";\n  riesgo = \"medio\";\n  reasoning.push(\"Detecté intención comercial (cotización/demo/automatización).\");\n}\nif (hasFinance && !hasIncident) {\n  if (prioridad !== \"alta\") prioridad = \"media\";\n  if (riesgo !== \"alto\") riesgo = \"medio\";\n  reasoning.push(\"Detecté intención de facturación/finanzas.\");\n}\nif (categoria === \"consulta_general\" && text.length < 12) {\n  reasoning.push(\"Mensaje corto: se requiere más contexto.\");\n}\nif (reasoning.length === 0) reasoning.push(\"Clasificación conservadora: sin señales fuertes.\");\n\n//  Extractores\nfunction extractBudget(str) {\n  const m = str.match(/(\\$|usd|cop|mxn|eur)?\\s?(\\d{1,3}(?:[.,]\\d{3})*(?:[.,]\\d+)?)/i);\n  return m ? m[0] : \"\";\n}\nfunction extractCity(str) {\n  const m = str.match(/\\b(en|desde)\\s+([A-Za-zÁÉÍÓÚÑáéíóúñÜü\\- ]{3,40})/i);\n  return m ? m[2].trim() : null;\n}\n\nconst ciudad = extractCity(text);\n\nconst datos_clave = {\n  usuario,\n  canal,\n  timestamp: now,\n  presupuesto_aprox: extractBudget(text),\n  ciudad: ciudad || null,\n};\n\n//  Ruta\nlet ruta = \"support_queue\";\nif (prioridad === \"alta\" && categoria === \"incidencia_operativa\") ruta = \"oncall_ops\";\nelse if (categoria === \"lead_comercial\") ruta = \"sales_pipeline\";\nelse if (categoria === \"finanzas_facturacion\") ruta = \"billing_queue\";\n\n// Confidence\nlet confidence = 0.6;\nif (hasIncident) confidence = 0.9;\nelse if (hasLead) confidence = 0.8;\nelse if (hasFinance) confidence = 0.75;\nelse if (hasSupport) confidence = 0.7;\n\n//  Acción + preguntas (máx 2)\nlet accion_recomendada = \"\";\nlet preguntas = [];\n\nif (ruta === \"oncall_ops\") {\n  accion_recomendada = \"Escalar a on-call y recolectar impacto, sistema afectado y hora de inicio.\";\n  preguntas = [\n    \"¿Qué sistema/proceso está afectado y cuántos usuarios impacta?\",\n    \"¿Desde qué hora ocurre y cuál es el mensaje de error (si existe)?\"\n  ];\n} else if (ruta === \"sales_pipeline\") {\n  accion_recomendada = \"Calificar lead y solicitar datos mínimos para propuesta.\";\n  preguntas = [\n    \"¿Qué proceso exacto quieres automatizar (ventas/soporte/operaciones)?\",\n    \"¿Cuál es tu volumen (mensajes/leads por día) y fecha objetivo?\"\n  ];\n} else if (ruta === \"billing_queue\") {\n  accion_recomendada = \"Dirigir a facturación y solicitar número de factura/transacción.\";\n  preguntas = [\n    \"¿Tienes número de factura o comprobante?\",\n    \"¿Cuál es el valor y fecha del pago?\"\n  ];\n} else {\n  accion_recomendada = \"Atender por soporte y solicitar contexto mínimo.\";\n  preguntas = [\n    \"¿Cuál es tu objetivo y en qué contexto ocurre el problema?\",\n    \"¿Qué intentaste ya y qué error aparece?\"\n  ];\n}\n\npreguntas = preguntas.slice(0, 2);\n\n// Impact score + SLA\nlet impact_score = 1;\nif (categoria === \"incidencia_operativa\") impact_score += 3;\nif (prioridad === \"alta\") impact_score += 3;\nif (lower.includes(\"producción\") || lower.includes(\"produccion\")) impact_score += 2;\nif (ciudad) impact_score += 1;\nif (impact_score > 10) impact_score = 10;\n\nlet sla_hours = 24;\nif (prioridad === \"alta\") sla_hours = 4;\nelse if (prioridad === \"media\") sla_hours = 12;\n\n//  Reply\nconst reply =\n`AI Ops Triage (Zero-cost)\nTicket: ${ticket_id}\nTrace: ${trace_id}\nCategoría: ${categoria}\nPrioridad: ${prioridad} | Riesgo: ${riesgo}\nRuta: ${ruta}\nImpacto: ${impact_score}/10 | SLA: ${sla_hours}h\n\nAcción recomendada: ${accion_recomendada}\n\nPara avanzar, respóndeme:\n- ${preguntas.join(\"\\n- \")}`;\n\n//  needs_enrichment (BOOLEAN)\nconst needs_enrichment = Boolean(ciudad);\n\nreturn [{\n  ticket_id,\n  trace_id,\n  user: usuario,\n  channel: canal,\n  message: text,\n\n  // campos directos para UI (evita “respuesta vacía”)\n  reply,\n  route: ruta,\n  category: categoria,\n  priority: prioridad,\n  risk: riesgo,\n  confidence,\n  impact_score,\n  sla_hours,\n  enriched: false,\n  status: \"PENDING\",\n\n  meta: { trace_id, categoria, prioridad, riesgo, ruta, confidence, reasoning, impact_score, sla_hours },\n  data: { datos_clave, accion_recomendada, preguntas },\n  ui: { reply },\n  needs_enrichment\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        496,
+        64
+      ],
+      "id": "ff21ace2-7fc7-42d5-94d0-afe6d113cd90",
+      "name": "Brain"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{\n  ticket_id: $json.ticket_id,\n  trace_id: $json.trace_id,\n  user: $json.user,\n  channel: $json.channel,\n  message: $json.message,\n\n  reply: $json.ui.reply,\n  route: $json.meta.ruta,\n  category: $json.meta.categoria,\n  priority: $json.meta.prioridad,\n  risk: $json.meta.riesgo,\n  confidence: $json.meta.confidence,\n  impact_score: $json.meta.impact_score,\n  sla_hours: $json.meta.sla_hours,\n\n  enriched: false,\n  status: \"PENDING\",\n\n  enrichment: {\n    used_api: false,\n    provider: null,\n    requested_city: $json.data?.datos_clave?.ciudad || null\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        864,
+        144
+      ],
+      "id": "657ce3d9-8333-4850-b4b4-2e8ea89e4c74",
+      "name": "fallback"
+    },
+    {
+      "parameters": {
+        "jsCode": "const brain = $item(0).$node[\"Brain\"].json;\n\nconst requestedCity = brain.data?.datos_clave?.ciudad || null;\n\n// Parse de respuesta Open-Meteo (puede venir vacío)\nlet place = null;\nlet geo_ok = false;\n\ntry {\n  const r0 = $json?.results?.[0];\n  if (r0) {\n    geo_ok = true;\n    place = {\n      name: r0.name,\n      country: r0.country,\n      latitude: r0.latitude,\n      longitude: r0.longitude,\n      admin1: r0.admin1 || null\n    };\n  }\n} catch (e) {}\n\n// Reply base\nlet reply = brain.ui.reply;\n\nif (geo_ok && place) {\n  reply += `\\n\\n Enriquecimiento (Open-Meteo): Ubicación validada: ${place.name}${place.admin1 ? \", \" + place.admin1 : \"\"}, ${place.country}. (lat ${place.latitude}, lon ${place.longitude})`;\n} else {\n  reply += `\\n\\n Enriquecimiento (Open-Meteo): No pude validar la ciudad \"${requestedCity}\", pero el triage continúa sin bloqueo.`;\n}\n\nreturn [{\n  ticket_id: brain.ticket_id,\n  trace_id: brain.trace_id,\n  user: brain.user,\n  channel: brain.channel,\n  message: brain.message,\n\n  reply,\n  route: brain.meta.ruta,\n  category: brain.meta.categoria,\n  priority: brain.meta.prioridad,\n  risk: brain.meta.riesgo,\n  confidence: brain.meta.confidence,\n  impact_score: brain.meta.impact_score,\n  sla_hours: brain.meta.sla_hours,\n\n  enriched: true,\n  status: \"PENDING\",\n\n  enrichment: {\n    used_api: true,\n    provider: \"open-meteo-geocoding\",\n    requested_city: requestedCity,\n    geocoding_status: geo_ok ? \"ok\" : \"no_results_or_error\",\n    place\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1024,
+        -208
+      ],
+      "id": "dc1bda0e-8246-4744-9ecb-2edebebcf845",
+      "name": "Apis"
+    },
+    {
+      "parameters": {
+        "jsCode": "const now = new Date().toISOString();\n\nconst route = $json.route || \"support_queue\";\n\nconst sla_minutes =\n  route === \"oncall_ops\" ? 15 :\n  route === \"billing_queue\" ? 60 :\n  route === \"sales_pipeline\" ? 240 :\n  120;\n\nconst queue_status = $json.enriched ? \"ENRICHED→QUEUED\" : \"TRIAGED→QUEUED\";\n\nconst impact_score = $json.impact_score ?? (\n  ($json.priority === \"alta\" ? 8 :\n   $json.priority === \"media\" ? 5 : 2)\n);\n\nreturn [{\n  ...$json,\n  impact_score,\n  queue: {\n    status: queue_status,\n    assigned_queue: route,\n    queued_at: now,\n    sla_minutes\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1168,
+        0
+      ],
+      "id": "7ab28f6c-8008-41f6-9aad-b97586f12c6a",
+      "name": "simulated queue"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const j = $json ?? {};\nconst msg = String(j.message || \"\").trim().replace(/\\s+/g, \" \");\n\nlet ticket_id = j.ticket_id;\nlet new_status = null;\n\nif (j.command === \"CLOSE\") new_status = \"CLOSED\";\nif (j.command === \"ESCALATE\") new_status = \"ESCALATED\";\n\n// fallback: parsear desde texto si no vino command\nif (!new_status) {\n  const m1 = msg.match(/^cerrar\\s+(TCK-[^\\s]+)$/i);\n  const m2 = msg.match(/^escalar\\s+(TCK-[^\\s]+)$/i);\n  if (m1) { ticket_id = m1[1]; new_status = \"CLOSED\"; }\n  if (m2) { ticket_id = m2[1]; new_status = \"ESCALATED\"; }\n}\n\nif (!ticket_id || !new_status) {\n  return {\n    ...j,\n    ticket_update: { mode: \"none\", ok: false, error: \"no_update_applied\" },\n    reply: j.reply || \"No pude actualizar: usa cerrar TCK-... o escalar TCK-...\"\n  };\n}\n\nreturn {\n  ...j,\n  ticket_id,\n  ticket_update: {\n    mode: \"update\",\n    ok: true,\n    new_status,\n    updated_at: new Date().toISOString()\n  },\n  reply: ` Ticket ${ticket_id} actualizado a ${new_status}`\n};\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1312,
+        -240
+      ],
+      "id": "431b18dd-133a-4074-bd56-a9d7c7169977",
+      "name": "ticket update"
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = String($json.message ?? \"\").trim();\nconst norm = raw.replace(/\\s+/g, \" \"); // normaliza espacios/tabs\nconst lower = norm.toLowerCase();\n\nlet is_command = false;\nlet command = null;\nlet target_ticket = null;\n\nif (lower === \"ping\") {\n  is_command = true;\n  command = \"ping\";\n} else {\n  const m = lower.match(/^(cerrar|escalar)\\s+(.+)$/);\n  if (m) {\n    is_command = true;\n    command = (m[1] === \"cerrar\") ? \"close\" : \"escalate\";\n    target_ticket = m[2].trim();\n  }\n}\n\nreturn {\n  ...$json,\n  message: norm,\n  is_command,\n  command,\n  target_ticket,\n};\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        192,
+        80
+      ],
+      "id": "8a59bf7b-ad58-4173-93c9-1b753a494338",
+      "name": "detect command"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ce204bba-513e-477a-900c-f7bac0c9c55b",
+              "leftValue": "={{ String($json.message || '').trim().toLowerCase() }}\n",
+              "rightValue": "=COMMAND\n\n",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        352,
+        -256
+      ],
+      "id": "02b460c2-f06c-4266-8d3d-50977e852227",
+      "name": "if is command?"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const j = $json ?? {};\n\nif (!j.is_command) {\n  // No es comando: deja pasar al triage normal\n  return { ...j, route_mode: \"TRIAGE\" };\n}\n\nif (j.command === \"ping\") {\n  return { ...j, route_mode: \"COMMAND\", reply: \"pong \" };\n}\n\nif ((j.command === \"close\" || j.command === \"escalate\") && j.target_ticket) {\n  return {\n    ...j,\n    route_mode: \"COMMAND\",\n    ticket_id: j.target_ticket,\n    action: j.command === \"close\" ? \"CLOSED\" : \"ESCALATED\",\n  };\n}\n\n// Comando mal formado pero NO rompe\nreturn {\n  ...j,\n  route_mode: \"COMMAND\",\n  reply: \"Formato inválido. Usa: cerrar TCK-... o escalar TCK-...\",\n};\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        784,
+        -384
+      ],
+      "id": "2cfeab78-aca9-444f-aec2-392f6e9e77d6",
+      "name": "command handler"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const j = $json ?? {};\n\nconst reply = String(\n  j.reply ??\n  j.ui?.reply ??\n  \"Respuesta procesada correctamente.\"\n);\n\nreturn {\n  ...j,\n  reply\n};\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1488,
+        -96
+      ],
+      "id": "8990357d-cb55-4788-8db2-954a764d3370",
+      "name": "final response"
+    }
+  ],
+
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "detect command",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Apis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "fallback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Brain": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "fallback": {
+      "main": [
+        [
+          {
+            "node": "simulated queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apis": {
+      "main": [
+        [
+          {
+            "node": "simulated queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "simulated queue": {
+      "main": [
+        [
+          {
+            "node": "ticket update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ticket update": {
+      "main": [
+        [
+          {
+            "node": "final response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "detect command": {
+      "main": [
+        [
+          {
+            "node": "if is command?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "if is command?": {
+      "main": [
+        [
+          {
+            "node": "command handler",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Brain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "command handler": {
+      "main": [
+        [
+          {
+            "node": "ticket update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "final response": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "344c94e8-71e6-46f7-a8d5-8c7fdce53585",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "id": "5F3KpGIUyXXnxtSF",
+  "tags": []
+}

@@ -1,0 +1,664 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI Ops Triage — Livechat</title>
+  <style>
+    :root{
+      --bg:#070A12;
+      --card: rgba(255,255,255,.06);
+      --card2: rgba(255,255,255,.08);
+      --stroke: rgba(255,255,255,.12);
+      --text: rgba(255,255,255,.92);
+      --muted: rgba(255,255,255,.62);
+      --muted2: rgba(255,255,255,.45);
+      --good:#22c55e;
+      --warn:#f59e0b;
+      --bad:#ef4444;
+      --accent:#7c3aed;
+      --accent2:#06b6d4;
+      --shadow: 0 18px 45px rgba(0,0,0,.45);
+      --shadow2: 0 10px 30px rgba(0,0,0,.35);
+      --radius: 18px;
+      --radius2: 14px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono","Courier New", monospace;
+    }
+
+    *{box-sizing:border-box}
+    body{
+      margin:0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto;
+      color:var(--text);
+      background:
+        radial-gradient(1200px 700px at 15% -10%, rgba(124,58,237,.35), transparent 55%),
+        radial-gradient(1000px 650px at 95% 10%, rgba(6,182,212,.28), transparent 55%),
+        radial-gradient(900px 650px at 55% 120%, rgba(34,197,94,.16), transparent 60%),
+        linear-gradient(180deg, #060813 0%, #05060f 55%, #04050c 100%);
+      min-height:100vh;
+    }
+
+    .wrap{
+      max-width: 1200px;
+      margin: 22px auto;
+      padding: 0 14px 26px;
+    }
+
+    .topbar{
+      display:flex;
+      gap:12px;
+      align-items:flex-start;
+      justify-content:space-between;
+      margin-bottom: 14px;
+    }
+
+    .brand{
+      display:flex; flex-direction:column; gap:6px;
+    }
+    .brand h1{
+      margin:0;
+      font-size: 18px;
+      letter-spacing: .2px;
+      font-weight: 700;
+    }
+    .brand .sub{
+      display:flex; flex-wrap:wrap; gap:10px; align-items:center;
+      color:var(--muted);
+      font-size: 12px;
+      line-height: 1.3;
+    }
+
+    .pill{
+      display:inline-flex; gap:8px; align-items:center;
+      padding: 6px 10px;
+      border: 1px solid var(--stroke);
+      border-radius: 999px;
+      background: rgba(255,255,255,.03);
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,.02);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .dot{
+      width:8px; height:8px; border-radius: 50%;
+      background: var(--muted2);
+      box-shadow: 0 0 0 3px rgba(255,255,255,.06);
+    }
+
+    .actions{
+      display:flex; gap:10px; align-items:center; flex-wrap:wrap;
+    }
+    .btn{
+      border: 1px solid var(--stroke);
+      background: rgba(255,255,255,.03);
+      color: var(--text);
+      border-radius: 12px;
+      padding: 10px 12px;
+      cursor:pointer;
+      box-shadow: var(--shadow2);
+      transition: transform .08s ease, background .12s ease, border-color .12s ease;
+      font-size: 13px;
+    }
+    .btn:hover{ transform: translateY(-1px); border-color: rgba(255,255,255,.18); background: rgba(255,255,255,.05); }
+    .btn:active{ transform: translateY(0px); }
+    .btn.secondary{ color: var(--muted); }
+    .btn.accent{
+      border-color: rgba(124,58,237,.45);
+      background: linear-gradient(180deg, rgba(124,58,237,.18), rgba(124,58,237,.06));
+    }
+
+    .grid{
+      display:grid;
+      grid-template-columns: 1.15fr .85fr;
+      gap: 14px;
+      align-items: stretch;
+    }
+
+    .card{
+      border: 1px solid var(--stroke);
+      background: linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.03));
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow:hidden;
+    }
+
+    .cardHeader{
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--stroke);
+      background: rgba(255,255,255,.03);
+      display:flex; align-items:center; justify-content:space-between; gap:10px;
+    }
+    .cardHeader .title{
+      display:flex; align-items:center; gap:10px;
+      font-weight: 700; font-size: 13px;
+    }
+    .badge{
+      display:inline-flex; gap:7px; align-items:center;
+      padding: 6px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--stroke);
+      background: rgba(255,255,255,.03);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .badge strong{ color: var(--text); font-weight: 700; }
+    .badge.good{ border-color: rgba(34,197,94,.35); background: rgba(34,197,94,.08); }
+    .badge.warn{ border-color: rgba(245,158,11,.35); background: rgba(245,158,11,.08); }
+    .badge.bad{ border-color: rgba(239,68,68,.35); background: rgba(239,68,68,.08); }
+    .badge.purple{ border-color: rgba(124,58,237,.45); background: rgba(124,58,237,.08); }
+    .badge.cyan{ border-color: rgba(6,182,212,.45); background: rgba(6,182,212,.08); }
+
+    /* Chat */
+    #chat{
+      height: 540px;
+      overflow:auto;
+      padding: 14px;
+      background:
+        radial-gradient(900px 480px at 18% 10%, rgba(124,58,237,.08), transparent 55%),
+        radial-gradient(900px 480px at 88% 20%, rgba(6,182,212,.08), transparent 55%),
+        rgba(0,0,0,.12);
+    }
+
+    .msg{
+      display:flex;
+      gap: 10px;
+      margin: 12px 0;
+      align-items:flex-end;
+    }
+    .msg.me{ justify-content:flex-end; }
+    .msg.bot{ justify-content:flex-start; }
+
+    .avatar{
+      width: 34px; height: 34px; border-radius: 12px;
+      border: 1px solid var(--stroke);
+      background: rgba(255,255,255,.04);
+      display:flex; align-items:center; justify-content:center;
+      color: var(--muted);
+      font-size: 12px;
+      flex: 0 0 auto;
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,.02);
+    }
+
+    .bubble{
+      max-width: 78%;
+      border-radius: 16px;
+      padding: 12px 12px;
+      border: 1px solid var(--stroke);
+      background: rgba(255,255,255,.04);
+      box-shadow: 0 12px 28px rgba(0,0,0,.25);
+      white-space: pre-wrap;
+      line-height: 1.35;
+      font-size: 13px;
+    }
+
+    .me .bubble{
+      background: linear-gradient(180deg, rgba(124,58,237,.22), rgba(124,58,237,.08));
+      border-color: rgba(124,58,237,.45);
+    }
+
+    .metaLine{
+      margin-top: 8px;
+      color: var(--muted2);
+      font-size: 11px;
+      display:flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .mini{
+      font-family: var(--mono);
+      border: 1px solid var(--stroke);
+      background: rgba(255,255,255,.02);
+      padding: 4px 8px;
+      border-radius: 999px;
+    }
+
+    .composer{
+      padding: 12px 14px;
+      border-top: 1px solid var(--stroke);
+      background: rgba(255,255,255,.03);
+    }
+    .row{
+      display:flex;
+      gap: 10px;
+      align-items:center;
+    }
+    input[type="text"]{
+      width:100%;
+      border: 1px solid var(--stroke);
+      background: rgba(255,255,255,.03);
+      color: var(--text);
+      padding: 12px 12px;
+      border-radius: 14px;
+      outline: none;
+      font-size: 14px;
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,.02);
+    }
+    input[type="text"]::placeholder{ color: rgba(255,255,255,.38); }
+
+    .hint{
+      margin-top: 10px;
+      display:flex;
+      gap: 8px;
+      flex-wrap:wrap;
+      color: var(--muted);
+      font-size: 12px;
+      align-items:center;
+    }
+    .chip{
+      cursor:pointer;
+      border: 1px solid var(--stroke);
+      background: rgba(255,255,255,.02);
+      border-radius: 999px;
+      padding: 6px 10px;
+      transition: background .12s ease, transform .08s ease;
+      user-select:none;
+    }
+    .chip:hover{ background: rgba(255,255,255,.05); transform: translateY(-1px); }
+
+    /* Right panel */
+    .side{
+      display:flex;
+      flex-direction:column;
+      gap: 14px;
+    }
+    .panel{
+      padding: 12px 14px;
+    }
+    .kv{
+      display:grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .k{
+      border: 1px solid var(--stroke);
+      border-radius: 14px;
+      padding: 10px 10px;
+      background: rgba(255,255,255,.03);
+    }
+    .k .label{
+      color: var(--muted2);
+      font-size: 11px;
+      margin-bottom: 6px;
+    }
+    .k .val{
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text);
+      overflow:hidden;
+      text-overflow:ellipsis;
+      white-space:nowrap;
+    }
+
+    .json{
+      margin-top: 10px;
+      border: 1px solid var(--stroke);
+      border-radius: 14px;
+      background: rgba(0,0,0,.18);
+      padding: 10px;
+      max-height: 250px;
+      overflow:auto;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: rgba(255,255,255,.85);
+    }
+
+    .footerNote{
+      margin-top: 10px;
+      color: rgba(255,255,255,.5);
+      font-size: 12px;
+      line-height: 1.35;
+    }
+
+    @media (max-width: 980px){
+      .grid{ grid-template-columns: 1fr; }
+      #chat{ height: 520px; }
+      .bubble{ max-width: 88%; }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div class="brand">
+        <h1>AI Ops Triage — Livechat (simulación WhatsApp)</h1>
+        <div class="sub">
+          <span class="pill"><span class="dot" id="dot"></span> <span id="statusTxt">Listo</span></span>
+          <span class="pill">Entra por Webhook → Triage → Enrichment → Queue → Update</span>
+          <span class="pill">Tip: prueba <span style="font-family:var(--mono)">cerrar TCK-...</span> o <span style="font-family:var(--mono)">escalar TCK-...</span></span>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button class="btn secondary" id="clearBtn">Limpiar</button>
+        <button class="btn" id="copyJsonBtn">Copiar JSON</button>
+        <button class="btn accent" id="pingBtn">Probar conexión</button>
+      </div>
+    </div>
+
+    <div class="grid">
+      <!-- LEFT: chat -->
+      <div class="card">
+        <div class="cardHeader">
+          <div class="title">Chat</div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <span class="badge purple" id="bRoute"><strong>route</strong>: -</span>
+            <span class="badge warn" id="bPriority"><strong>priority</strong>: -</span>
+            <span class="badge cyan" id="bEnriched"><strong>enriched</strong>: -</span>
+          </div>
+        </div>
+
+        <div id="chat"></div>
+
+        <div class="composer">
+          <form id="form" class="row">
+            <input id="input" type="text" placeholder="Escribe tu mensaje…" autocomplete="off" />
+            <button class="btn accent" type="submit">Enviar</button>
+          </form>
+
+          <div class="hint">
+            Plantillas:
+            <span class="chip" data-msg="Se cayó producción en Medellín, urgente">Incidente + ciudad</span>
+            <span class="chip" data-msg="Se cayó producción, urgente">Incidente sin ciudad</span>
+            <span class="chip" data-msg="Necesito una cotización para automatizar ventas">Lead comercial</span>
+            <span class="chip" data-msg="Tengo problema con pago de factura en Bogotá">Facturación + ciudad</span>
+            <span class="chip" data-msg="cerrar TCK-TRI-REEMPLAZA">Cerrar ticket (edita ID)</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT: inspector -->
+      <div class="side">
+        <div class="card">
+          <div class="cardHeader">
+            <div class="title">Inspector</div>
+            <span class="badge" id="bTicket"><strong>ticket</strong>: -</span>
+          </div>
+          <div class="panel">
+            <div class="kv">
+              <div class="k">
+                <div class="label">Trace ID</div>
+                <div class="val" id="vTrace">-</div>
+              </div>
+              <div class="k">
+                <div class="label">Queue</div>
+                <div class="val" id="vQueue">-</div>
+              </div>
+              <div class="k">
+                <div class="label">SLA (min)</div>
+                <div class="val" id="vSla">-</div>
+              </div>
+              <div class="k">
+                <div class="label">Update</div>
+                <div class="val" id="vUpdate">-</div>
+              </div>
+              <div class="k">
+                <div class="label">Ubicación</div>
+                <div class="val" id="vCity">-</div>
+              </div>
+              <div class="k">
+                <div class="label">Lat/Lon</div>
+                <div class="val" id="vLatLon">-</div>
+              </div>
+            </div>
+
+            <div class="json" id="jsonBox">{}</div>
+
+            <div class="footerNote">
+              Esta UI es una simulación de canal (WhatsApp) por limitación del entorno.
+              Lo evaluado es el enfoque: triage, enrutamiento, enriquecimiento por API y estado de cola.
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="cardHeader">
+            <div class="title">Configuración</div>
+            <span class="badge"><strong>webhook</strong></span>
+          </div>
+          <div class="panel">
+            <div class="k">
+              <div class="label">N8N Webhook URL</div>
+              <div class="val" id="vUrl" title=""></div>
+            </div>
+            <div class="footerNote">
+              Usa la <b>Production URL</b> (workflow activo). La Test URL requiere “Listen for test event”.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+  const N8N_WEBHOOK_URL = "/api/chat";
+
+  const chat = document.getElementById("chat");
+  const input = document.getElementById("input");
+  const statusTxt = document.getElementById("statusTxt");
+  const dot = document.getElementById("dot");
+
+  const bRoute = document.getElementById("bRoute");
+  const bPriority = document.getElementById("bPriority");
+  const bEnriched = document.getElementById("bEnriched");
+  const bTicket = document.getElementById("bTicket");
+
+  const vTrace = document.getElementById("vTrace");
+  const vQueue = document.getElementById("vQueue");
+  const vSla = document.getElementById("vSla");
+  const vUpdate = document.getElementById("vUpdate");
+  const vCity = document.getElementById("vCity");
+  const vLatLon = document.getElementById("vLatLon");
+  const jsonBox = document.getElementById("jsonBox");
+
+  document.getElementById("vUrl").textContent = N8N_WEBHOOK_URL;
+  document.getElementById("vUrl").title = N8N_WEBHOOK_URL;
+
+  let lastPayload = {};
+  let sending = false;
+
+  const form = document.getElementById("form");
+  const sendBtn = form.querySelector('button[type="submit"]');
+
+  function setStatus(ok, txt){
+    statusTxt.textContent = txt;
+    dot.style.background = ok ? "rgba(34,197,94,.9)" : "rgba(239,68,68,.9)";
+  }
+
+  function esc(s){
+    return String(s ?? "")
+      .replaceAll("&","&amp;")
+      .replaceAll("<","&lt;")
+      .replaceAll(">","&gt;");
+  }
+
+  function addMsg(who, text, meta){
+    const div = document.createElement("div");
+    div.className = "msg " + who;
+
+    const avatar = document.createElement("div");
+    avatar.className = "avatar";
+    avatar.textContent = who === "me" ? "Yo" : "AI";
+
+    const bubble = document.createElement("div");
+    bubble.className = "bubble";
+    bubble.innerHTML = esc(text);
+
+    if (meta){
+      const metaDiv = document.createElement("div");
+      metaDiv.className = "metaLine";
+      for (const it of meta){
+        const span = document.createElement("span");
+        span.className = "mini";
+        span.textContent = it;
+        metaDiv.appendChild(span);
+      }
+      bubble.appendChild(metaDiv);
+    }
+
+    if (who === "me"){
+      div.appendChild(bubble);
+      div.appendChild(avatar);
+    } else {
+      div.appendChild(avatar);
+      div.appendChild(bubble);
+    }
+
+    chat.appendChild(div);
+    chat.scrollTop = chat.scrollHeight;
+  }
+
+  function unwrap(data){
+    if (data && typeof data === "object" && data.final_reply) return data.final_reply;
+    return data;
+  }
+
+  function setBadges(p){
+    const route = p.route ?? "-";
+    const prio = p.priority ?? "-";
+    const enr = (p.enriched === true || p.enriched === "true") ? "true" :
+                (p.enriched === false || p.enriched === "false") ? "false" : "-";
+
+    bRoute.innerHTML = `<strong>route</strong>: ${esc(route)}`;
+    bPriority.innerHTML = `<strong>priority</strong>: ${esc(prio)}`;
+    bEnriched.innerHTML = `<strong>enriched</strong>: ${esc(enr)}`;
+
+    bPriority.className = "badge " + (prio === "alta" ? "bad" : prio === "media" ? "warn" : "");
+    bEnriched.className = "badge cyan";
+    bRoute.className = "badge purple";
+  }
+
+  function setInspector(p){
+    lastPayload = p || {};
+
+    bTicket.innerHTML = `<strong>ticket</strong>: ${esc(p.ticket_id || "-")}`;
+    vTrace.textContent = p.trace_id || "-";
+    vQueue.textContent = p.queue?.assigned_queue || "-";
+    vSla.textContent = (p.queue?.sla_minutes ?? "-");
+    vUpdate.textContent = p.ticket_update?.mode === "update" ? (p.ticket_update.new_status || "-") : "none";
+
+    const city = p.enrichment?.place?.name || p.enrichment?.requested_city || "-";
+    vCity.textContent = city || "-";
+
+    const lat = p.enrichment?.place?.latitude;
+    const lon = p.enrichment?.place?.longitude;
+    vLatLon.textContent = (lat != null && lon != null) ? `${lat}, ${lon}` : "-";
+
+    jsonBox.textContent = JSON.stringify(p, null, 2);
+    setBadges(p);
+  }
+
+  async function callWebhook(payload){
+    if (sending) return null;
+    sending = true;
+
+    sendBtn.disabled = true;
+    sendBtn.style.opacity = "0.7";
+    sendBtn.style.cursor = "not-allowed";
+
+    setStatus(true, "Enviando…");
+
+    try{
+      const res = await fetch(N8N_WEBHOOK_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+
+      const ct = res.headers.get("content-type") || "";
+      let raw;
+
+      if (ct.includes("application/json")) {
+        raw = await res.json();
+      } else {
+        const t = await res.text();
+        throw new Error("Non-JSON response: " + t.slice(0, 200));
+      }
+
+      const data = unwrap(raw);
+
+      setStatus(true, "Conectado");
+      setInspector(data);
+
+      const meta = [
+        `ticket: ${data.ticket_id || "-"}`,
+        `route: ${data.route || "-"}`,
+        `sla: ${data.queue?.sla_minutes ?? "-"}m`,
+        `enriched: ${data.enriched}`
+      ];
+
+      addMsg("bot", data.reply || "(sin reply)", meta);
+      return data;
+
+    } catch (e){
+      console.error(e);
+      setStatus(false, "Error conectando");
+      addMsg("bot", "No pude conectar con el servidor/proxy o n8n respondió raro. Revisa consola del proxy.");
+      return null;
+
+    } finally {
+      sending = false;
+      sendBtn.disabled = false;
+      sendBtn.style.opacity = "1";
+      sendBtn.style.cursor = "pointer";
+    }
+  }
+
+  form.addEventListener("submit", async (e)=>{
+    e.preventDefault();
+    const message = input.value.trim();
+    if (!message) return;
+
+    addMsg("me", message);
+    input.value = "";
+
+    await callWebhook({ message, kind: "chat", user: "Samuel", channel: "webchat" });
+  });
+
+  document.querySelectorAll(".chip").forEach(ch=>{
+    ch.addEventListener("click", ()=>{
+      const m = ch.getAttribute("data-msg");
+      input.value = m;
+      input.focus();
+    });
+  });
+
+  document.getElementById("clearBtn").addEventListener("click", ()=>{
+    chat.innerHTML = "";
+    jsonBox.textContent = "{}";
+    setStatus(true, "Listo");
+    setBadges({});
+    bTicket.innerHTML = `<strong>ticket</strong>: -`;
+    vTrace.textContent = vQueue.textContent = vSla.textContent = vUpdate.textContent = vCity.textContent = vLatLon.textContent = "-";
+    lastPayload = {};
+  });
+
+  document.getElementById("copyJsonBtn").addEventListener("click", async ()=>{
+    try{
+      await navigator.clipboard.writeText(JSON.stringify(lastPayload, null, 2));
+      setStatus(true, "JSON copiado");
+      setTimeout(()=>setStatus(true,"Listo"), 900);
+    } catch(e){
+      setStatus(false, "No pude copiar (permisos)");
+      setTimeout(()=>setStatus(true,"Listo"), 900);
+    }
+  });
+
+  document.getElementById("pingBtn").addEventListener("click", async ()=>{
+    addMsg("bot", "Probando conexión…");
+    await callWebhook({ message: "ping", kind: "ping", user: "Samuel", channel: "webchat" });
+  });
+
+  addMsg("bot",
+`Bienvenido 👋
+Esto no es un chatbot: es un sistema de triage operativo.
+Envía un mensaje y verás:
+- Ruta (cola)
+- SLA/estado
+- Enriquecimiento si detecta ciudad
+- Modo update si envías "cerrar TCK-..."`,
+["demo-ready", "triage", "routing", "enrichment"]);
+</script>
+
+</body>
+</html>
