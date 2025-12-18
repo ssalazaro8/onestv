@@ -73,6 +73,26 @@ This design ensures:
 - Easy extensibility
 - Full transparency for audits and debugging
 
+### AI Agent Prompt Design (Logical Prompt)
+
+This project does not rely on a traditional LLM-based prompt.
+Instead, the AI Agent was designed using a deterministic logical prompt,
+implemented through explicit business rules and decision logic.
+
+The agent’s “prompt” is composed of:
+
+- Keyword-based intent classification
+- Explicit scoring logic for priority, risk, and impact
+- Deterministic routing decisions based on severity
+- Structured and explainable response generation
+- A strict limit of maximum two clarification questions
+
+This design was intentionally chosen for operational environments where
+predictable behavior, auditability, SLA enforcement and low operational
+cost are required.
+
+The architecture remains fully compatible with future LLM integration
+without requiring structural changes to the workflow.
 
 ---
 
